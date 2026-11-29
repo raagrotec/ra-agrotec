@@ -228,7 +228,7 @@ footer p{margin:6px 0 0;font-size:13px;line-height:1.6;max-width:860px}
     </div>
     <div class="status" id="st1"></div>
     <div class="hint" style="margin-top:6px">Consulta gratuita. Ao analisar, você concorda com os <a href="privacidade.html#termos">Termos de uso</a> e a <a href="privacidade.html">Política de privacidade</a>.</div>
-    <div class="chips"><span>19 critérios socioambientais</span><span>PRODES · 6 biomas</span><span>MapBiomas Alerta</span><span>Embargos IBAMA · ICMBio · SEMAD-GO</span><span>FUNAI · INCRA · UCs</span><span>Landsat · Sentinel-2</span><span>CBERS-4A 2 m</span></div>
+    <div class="chips"><span>20 critérios socioambientais</span><span>PRODES · 6 biomas</span><span>MapBiomas Alerta</span><span>Embargos IBAMA · ICMBio · SEMAD-GO</span><span>Campos de Murundus (GO)</span><span>FUNAI · INCRA · UCs</span><span>Landsat · Sentinel-2</span><span>CBERS-4A 2 m</span></div>
     <div class="aviso"><b>Triagem automática:</b> o diagnóstico cruza o imóvel com bases públicas oficiais e aponta o que precisa de atenção. Não substitui laudo técnico assinado; as ocorrências devem ser conferidas nas fontes e avaliadas por profissional antes de qualquer decisão. <a href="exemplo_relatorio.pdf" target="_blank" rel="noopener">Ver um exemplo de relatório →</a></div>
   </div>
   <span class="credit">Imagem: Sentinel-2 (Copernicus/ESA), Cristalina-GO, ago/2025</span>
@@ -261,7 +261,7 @@ footer p{margin:6px 0 0;font-size:13px;line-height:1.6;max-width:860px}
 
 <section class="card" id="conformidade">
   <div class="sh"><span class="n">2</span><div><h2>Conformidade socioambiental</h2><p>Cruzamento do limite do imóvel com as bases oficiais de desmatamento, embargos e áreas protegidas.</p></div></div>
-  <div id="conf"><div class="empty">Digite o número do CAR no topo da página para analisar os 19 critérios: desmatamento (PRODES e MapBiomas), embargos (IBAMA, ICMBio e SEMAD-GO), terras indígenas, quilombolas, assentamentos e unidades de conservação.<br><a class="exlink" href="exemplo_relatorio.pdf" target="_blank" rel="noopener">📄 Veja como fica o relatório (exemplo em PDF)</a></div></div>
+  <div id="conf"><div class="empty">Digite o número do CAR no topo da página para analisar os 20 critérios: desmatamento (PRODES e MapBiomas), embargos (IBAMA, ICMBio e SEMAD-GO), terras indígenas, quilombolas, assentamentos, unidades de conservação e campos de murundus (GO).<br><a class="exlink" href="exemplo_relatorio.pdf" target="_blank" rel="noopener">📄 Veja como fica o relatório (exemplo em PDF)</a></div></div>
   <h3>Alertas de desmatamento no imóvel</h3>
   <div id="tabs" class="scroll"><div class="empty">Os alertas encontrados aparecem aqui, com fonte, ano, data da imagem e área sobreposta ao imóvel.</div></div>
 </section>
@@ -662,6 +662,20 @@ async function qMapBiomas(cod){
 }
 /* Embargos estaduais de Goiás (SEMAD/SIGA-GO): cópia da camada pública hospedada junto com o site, dividida em blocos de 0,5° */
 let EMBGO_IDX=null;
+/* Remanescentes de Campos de Murundus de Goiás (SEMAD/LAPIG-UFG, versão de convalidação): cópia guardada no site */
+let MUR_IDX=null;
+async function qMurundus(bb){
+  try{
+    if(!MUR_IDX){const r=await fetch('murundus/index.json',{cache:'no-cache'});if(!r.ok)return null;MUR_IDX=await r.json()}
+    const P=MUR_IDX.grade||0.5,tem=new Set(MUR_IDX.tiles),out=[],vistos=new Set();
+    for(let tx=Math.floor(bb[0]/P);tx<=Math.floor(bb[2]/P);tx++)for(let ty=Math.floor(bb[1]/P);ty<=Math.floor(bb[3]/P);ty++){
+      const k=`${tx}_${ty}`;if(!tem.has(k))continue;
+      const r=await fetch(`murundus/${k}.json`);if(!r.ok)return null;const j=await r.json();
+      (j.features||[]).forEach(f=>{const id=f.properties.id+'|'+f.properties.area_ha;if(!vistos.has(id)){vistos.add(id);out.push(f)}});
+    }
+    return out;
+  }catch(e){return null}
+}
 async function qEmbargoGO(bb){
   try{
     if(!EMBGO_IDX){const r=await fetch('emb_go/index.json',{cache:'no-cache'});if(!r.ok)return null;EMBGO_IDX=await r.json()}
@@ -739,6 +753,12 @@ async function buscar(){
     if(fg===null)add('Embargos SEMAD GO','V',[],'Base de embargos estaduais de Goiás indisponível no momento. Verificar no SIGA-GO (siga.meioambiente.go.gov.br).');
     else{goIt=sobrepor(fg,p=>({titulo:`Embargo SEMAD GO - ${p.codigo||'s/ nº'}`,id:p.sei?('SEI '+p.sei):(p.sga?('SGA '+p.sga):''),data:dataDe(p.data),extra:[p.categoria,p.sub,p.municipio].filter(Boolean).join(' · ')}));
       add('Embargos SEMAD GO',goIt.length?'NC':'C',goIt,`Fonte: SIGA-GO, camada pública de embargos estaduais (cópia de ${EMBGO_IDX&&EMBGO_IDX.atualizado?fdate(EMBGO_IDX.atualizado+'T12:00:00Z'):'—'}).`)}}
+  let murIt=[];
+  if(uf&&uf!=='GO')add('Campos de Murundus (SEMAD GO)','C',[],'Imóvel fora de GO — critério não se aplica.');
+  else{const fm=await qMurundus(bb);
+    if(fm===null)add('Campos de Murundus (SEMAD GO)','V',[],'Base de campos de murundus indisponível no momento. Verificar no SIGA-GO (siga.meioambiente.go.gov.br).');
+    else{murIt=sobrepor(fm,p=>({titulo:`Campo de murundus nº ${p.id||'—'}`,id:p.id?String(p.id):'',extra:[p.municipio,p.area_ha?fmt(p.area_ha)+' ha no total':''].filter(Boolean).join(' · ')})).filter(it=>it.ha>=0.01);
+      add('Campos de Murundus (SEMAD GO)',murIt.length?'NC':'C',murIt,`Remanescentes de campos de murundus são APP em Goiás (Lei 18.104/2013, alterada pela Lei 20.773/2020). Fonte: mapeamento SEMAD/LAPIG-UFG 2020, versão de convalidação no SIGA-GO (cópia de ${MUR_IDX&&MUR_IDX.atualizado?fdate(MUR_IDX.atualizado+'T12:00:00Z'):'—'}). Áreas que não correspondem a murundus podem ser descaracterizadas por processo na SEMAD.`)}}
   const icm=crit('Embargos ICMBio',arc.icmbio,p=>({titulo:`Embargo ICMBio - AI ${p.numero_ai||''}${p.serie?'-'+p.serie:''}`,id:p.vw_pk||p.objectid||'',data:dataDe(p.data_auto),extra:[p.nome_uc,p.municipio&&(p.municipio+'/'+(p.uf||''))].filter(Boolean).join(' · ')}));
   estadual('LDI - Lista de Desmatamento Ilegal (SEMAS PA)','PA','semas.pa.gov.br');
   estadual('Embargo SEDAM RO','RO','sedam.ro.gov.br');
@@ -758,7 +778,7 @@ async function buscar(){
   C.forEach(c=>c.itens.sort((a,b)=>(a.ano||0)-(b.ano||0)||b.ha-a.ha));
   S.criterios=C;
   // camadas no mapa
-  S.embargos=ibama.concat(icm,goIt);S.protegidas=quil.concat(ti,ucIt,ass);
+  S.embargos=ibama.concat(icm,goIt);S.protegidas=quil.concat(ti,ucIt,ass,murIt);
   gEmb.clearLayers();gProt.clearLayers();
   S.embargos.forEach(e=>L.geoJSON(e.orig,{style:{color:'#b9741f',weight:2,dashArray:'5 4',fillOpacity:.3}}).bindPopup(e.titulo).addTo(gEmb));
   S.protegidas.forEach(e=>L.geoJSON(e.orig,{style:{color:'#7b4bb7',weight:2,fillOpacity:.15}}).bindPopup(e.titulo).addTo(gProt));
